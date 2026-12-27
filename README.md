@@ -38,6 +38,7 @@ A Discord bot for tracking Old School RuneScape drops and collection log entries
 - `MOD_CHANNEL_ID`: Channel for moderation notifications (required)
 - `RUNELITE_CHANNEL_ID`: Channel where RuneLite plugin messages are posted (optional, but required for automatic tracking)
 - `BOT_LOG_CHANNEL_ID`: Channel where drop/clog add commands are logged for monitoring (optional)
+- `TILE_RACE_DINK_URL` and `TILE_RACE_DINK_SECRET`: pass Dink events on to the tile race's ingest endpoint (`.../api/dink/events`), with the secret it expects (optional; off unless both are set). See Dink Integration in `claude.md`
 
 ## Commands
 

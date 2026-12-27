@@ -10,6 +10,15 @@ pub struct Config {
     pub runelite_channel_id: Option<ChannelId>,
     pub rank_request_channel_id: Option<ChannelId>,
     pub dink_webhook_token: String,
+    pub tile_race_feed: Option<TileRaceFeed>,
+}
+
+/// Where to pass Dink notifications on to the tile race (kittyscape-tile-race docs/DINK.md).
+/// Off unless both TILE_RACE_DINK_URL and TILE_RACE_DINK_SECRET are set.
+#[derive(Clone)]
+pub struct TileRaceFeed {
+    pub url: String,
+    pub secret: String,
 }
 
 impl Config {
@@ -46,12 +55,18 @@ impl Config {
         // custom headers - this is the only thing gating that endpoint from the open internet
         let dink_webhook_token = env::var("DINK_WEBHOOK_TOKEN")?;
 
+        let tile_race_feed = match (env::var("TILE_RACE_DINK_URL"), env::var("TILE_RACE_DINK_SECRET")) {
+            (Ok(url), Ok(secret)) if !url.is_empty() && !secret.is_empty() => Some(TileRaceFeed { url, secret }),
+            _ => None,
+        };
+
         Ok(Self {
             mod_channel_id: ChannelId::new(mod_channel_id),
             log_channel_id: ChannelId::new(log_channel_id),
             runelite_channel_id,
             rank_request_channel_id,
             dink_webhook_token,
+            tile_race_feed,
         })
     }
 }

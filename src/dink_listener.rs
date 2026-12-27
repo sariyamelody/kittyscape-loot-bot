@@ -14,8 +14,12 @@ use axum::{
     http::{header::CONTENT_TYPE, StatusCode},
     response::{IntoResponse, Response},
 };
-use tracing::{error, debug};
+use tracing::{error, debug, warn};
+use reqwest::multipart::{Form, Part};
+use std::sync::OnceLock;
+use std::time::Duration;
 use crate::DinkHandler;
+use crate::config::TileRaceFeed;
 use serde::Deserialize;
 use crate::logger;
 use crate::rank_manager;
@@ -79,6 +83,7 @@ struct DinkPayload {
     extra: DinkExtra,
 }
 
+#[derive(Clone)]
 struct DinkFile {
     file_name: String,
     content: Bytes,
@@ -186,12 +191,40 @@ pub async fn dink_handler(Extension(handler): Extension<DinkHandler>, Path(token
         }
     };
 
-    process_dink_event(handler, data, dink_file).await;
+    process_dink_event(handler, data, payload_json, dink_file).await;
     StatusCode::OK.into_response()
 }
 
-async fn process_dink_event(dink_handler: DinkHandler, data: DinkPayload, dink_file: Option<DinkFile>) {
+/// Passes a Dink notification on to the tile race, which only records it for now
+/// (kittyscape-tile-race docs/DINK.md). Spawned and never awaited, so a slow, failing or
+/// missing tile race can't delay or change anything this bot does; failures only reach the
+/// console log, not Discord.
+fn forward_to_tile_race(feed: &TileRaceFeed, payload_json: Bytes, discord_id: String, file: Option<DinkFile>) {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    let client = CLIENT
+        .get_or_init(|| reqwest::Client::builder().timeout(Duration::from_secs(10)).build().unwrap_or_default())
+        .clone();
+    let feed = feed.clone();
+    tokio::spawn(async move {
+        // serde_json already parsed these bytes, so they're valid UTF-8
+        let mut form = Form::new()
+            .text("payload_json", String::from_utf8_lossy(&payload_json).into_owned())
+            .text("discord_id", discord_id);
+        if let Some(file) = file {
+            let len = file.content.len() as u64;
+            form = form.part("file", Part::stream_with_length(file.content, len).file_name(file.file_name));
+        }
+        match client.post(&feed.url).bearer_auth(&feed.secret).multipart(form).send().await {
+            Ok(res) if res.status().is_success() => debug!("Passed Dink event on to the tile race"),
+            Ok(res) => warn!("Tile race refused a Dink event: {}", res.status()),
+            Err(e) => warn!("Couldn't pass a Dink event on to the tile race: {}", e),
+        }
+    });
+}
+
+async fn process_dink_event(dink_handler: DinkHandler, data: DinkPayload, payload_json: Bytes, dink_file: Option<DinkFile>) {
     let config = &dink_handler.config;
+    let forward_file = dink_file.clone();
     let screenshot = dink_file.map(|f| CreateAttachment::bytes(f.content, f.file_name));
     let mut author = CreateEmbedAuthor::new(data.player_name.clone());
         if data.account_type.as_str() != "NORMAL" { //Mains don't have rights
@@ -224,6 +257,11 @@ async fn process_dink_event(dink_handler: DinkHandler, data: DinkPayload, dink_f
             //Don't care about leagues (for now)
             debug!("Ignoring Dink event from seasonal/league world for {}", data.player_name);
             return;
+        }
+        // Before this bot's own filtering (the 100k loot floor, unhandled types), so the tile
+        // race sees everything a known clan member sends from a normal world
+        if let Some(feed) = &config.tile_race_feed {
+            forward_to_tile_race(feed, payload_json, member.user.id.to_string(), forward_file);
         }
         {
             let footer = CreateEmbedFooter::new(member.display_name())
@@ -424,6 +462,11 @@ async fn process_dink_event(dink_handler: DinkHandler, data: DinkPayload, dink_f
                             embed = embed.field("Milestone", format_value(milestone), true);
                         }
                     }
+                }
+                // With the feed on, the tile race records these; logging each one here too would
+                // flood the log channel once the Dink config sends kill counts
+                _ if config.tile_race_feed.is_some() => {
+                    debug!("Received type we don't handle; only the tile race records it");
                 }
                 _ => {
                     debug!("Received type we don't handle");
