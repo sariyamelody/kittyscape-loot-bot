@@ -155,6 +155,7 @@ kittyscape-loot-bot/
 - Resolves the reporting player to a Discord member by RuneScape name/account hash, auto-linking on first contact if the notification includes Discord identity info
 - `LOOT` drops worth under 200,000 gp (i.e. only one point) are still recorded and awarded, but no Discord notification is posted, to avoid spamming the channel
 - Awards points through the same `rank_manager::add_points` path as `/drop` and `/clog`, so Dink-sourced drops and collection log entries count toward rank progression and trigger rank-up/rank-down notifications
+- Optional tile race feed: with `TILE_RACE_DINK_URL` and `TILE_RACE_DINK_SECRET` set, every event from a resolved clan member on a normal world is passed on to Kittyscape Archive Turfwar (`kittyscape-tile-race`, see its `docs/DINK.md`), before this bot's own filtering, so cheap loot and unhandled types like `KILL_COUNT` go too. The forward is a spawned task with a 10s timeout: a slow or down tile race never delays or changes what this bot does, and failures only reach the console log. While the feed is on, unhandled types are no longer logged to the log channel as "UNSUPPORTED EVENT", since the tile race records them
 
 ## Utilities
 
